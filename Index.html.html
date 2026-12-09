@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>โปรแกรมอัดเสียง .OGG (มือถือ)</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: sans-serif;
+      background: #14171f;
+      color: #f1f5f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 16px;
+    }
+    .box {
+      background: #1e2433;
+      padding: 24px 20px;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 420px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    h2 { margin: 0 0 16px 0; font-size: 20px; }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+    button {
+      flex: 1;
+      padding: 14px 12px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      cursor: pointer;
+      font-weight: bold;
+      touch-action: manipulation;
+    }
+    #startBtn { background: #22c55e; color: #052e16; }
+    #stopBtn  { background: #ef4444; color: #ffffff; }
+    #saveBtn  { background: #3b82f6; color: #ffffff; width: 100%; margin-top: 12px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #status {
+      margin-top: 14px;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #94a3b8;
+      word-break: break-word;
+    }
+    audio { width: 100%; margin-top: 16px; }
+
+    #saveSection {
+      display: none;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid #334155;
+      text-align: left;
+    }
+    label {
+      font-size: 14px;
+      color: #cbd5e1;
+      display: block;
+      margin-bottom: 8px;
+    }
+    .input-group {
+      display: flex;
+      align-items: center;
+      background: #0f172a;
+      border: 1px solid #475569;
+      border-radius: 10px;
+      padding: 0 12px;
+    }
+    input[type="text"] {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #f8fafc;
+      font-size: 16px;
+      padding: 12px 0;
+      outline: none;
+    }
+    .ext {
+      color: #94a3b8;
+      font-weight: bold;
+      font-size: 14px;
+      margin-left: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>🎙️ อัดเสียงบันทึกเป็น .OGG</h2>
+    <div class="btn-row">
+      <button id="startBtn">เริ่มอัดเสียง</button>
+      <button id="stopBtn" disabled>หยุดอัด</button>
+    </div>
+    <div id="status">พร้อมใช้งาน กด "เริ่มอัดเสียง" แล้วอนุญาตไมโครโฟนเด้อจ้า</div>
+    <audio id="player" controls playsinline></audio>
+
+    <div id="saveSection">
+      <label for="fileNameInput">ตั้งชื่อไฟล์เสียง:</label>
+      <div class="input-group">
+        <input type="text" id="fileNameInput" placeholder="เช่น jump, attack, bgm_town" enterkeyhint="done" />
+        <span class="ext">.ogg</span>
+      </div>
+      <button id="saveBtn">💾 บันทึกและดาวน์โหลด</button>
+    </div>
+  </div>
+
+  <script>
+    let mediaRecorder;
+    let chunks = [];
+    let currentAudioUrl = null;
+
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const statusEl = document.getElementById("status");
+    const player = document.getElementById("player");
+    const saveSection = document.getElementById("saveSection");
+    const fileNameInput = document.getElementById("fileNameInput");
+    const saveBtn = document.getElementById("saveBtn");
+
+    function pickMimeType() {
+      if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+        return "";
+      }
+      const candidates = [
+        "audio/ogg;codecs=opus",
+        "audio/ogg",
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4"
+      ];
+      for (const type of candidates) {
+        if (MediaRecorder.isTypeSupported(type)) return type;
+      }
+      return "";
+    }
+
+    function triggerDownload() {
+      if (!currentAudioUrl) return;
+      let rawName = fileNameInput.value.trim();
+      if (!rawName) {
+        rawName = "sound_" + Date.now();
+      }
+      rawName = rawName.replace(/\.ogg$/i, "");
+
+      const a = document.createElement("a");
+      a.style.display = "none";
+      a.href = currentAudioUrl;
+      a.download = rawName + ".ogg";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      statusEl.textContent = `ดาวน์โหลดไฟล์ "${rawName}.ogg" แล้วจ้า เช็กในโฟลเดอร์ Downloads ของเครื่องได้เลย`;
+    }
+
+    startBtn.onclick = async () => {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          statusEl.textContent = "เบราว์เซอร์นี้บ่รองรับไมโครโฟน หรือต้องเปิดผ่านลิงก์ https:// ก่อนเด้อจ้า";
+          return;
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        chunks = [];
+        if (currentAudioUrl) {
+          URL.revokeObjectURL(currentAudioUrl);
+          currentAudioUrl = null;
+        }
+
+        const mimeType = pickMimeType();
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) chunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(chunks, { type: "audio/ogg" });
+          currentAudioUrl = URL.createObjectURL(blob);
+          player.src = currentAudioUrl;
+
+          saveSection.style.display = "block";
+          fileNameInput.value = "";
+          statusEl.textContent = "อัดเสร็จแล้วจ้า พิมพ์ชื่อไฟล์แล้วกดบันทึกได้เลย";
+          stream.getTracks().forEach(t => t.stop());
+        };
+
+        mediaRecorder.start();
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        saveSection.style.display = "none";
+        statusEl.textContent = "กำลังอัดเสียงอยู่เด้อ... พูดหรือทำเสียงเอฟเฟกต์ได้เลยจ้า";
+      } catch (err) {
+        statusEl.textContent = "บ่สามารถเข้าถึงไมโครโฟนได้: " + err.message;
+      }
+    };
+
+    stopBtn.onclick = () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    };
+
+    saveBtn.onclick = triggerDownload;
+
+    fileNameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        triggerDownload();
+      }
+    });
+  </script>
+</body>
+</html>
